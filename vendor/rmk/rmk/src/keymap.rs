@@ -132,8 +132,8 @@ struct KeyMapInner<'a> {
     num_touchpad: usize,
     /// Flat layer data: num_layer * row * col
     layers: &'a mut [KeyAction],
-    /// Flat encoder data: num_layer * num_encoder (None if no encoders)
-    encoders: Option<&'a mut [EncoderAction]>,
+    /// Flat encoder data: num_layer * num_encoder
+    encoders: &'a mut [EncoderAction],
     /// Flat touchpad data: num_layer * num_touchpad
     touchpads: &'a mut [TouchAction],
     /// Per-layer activation state
@@ -230,11 +230,9 @@ impl KeyMapInner<'_> {
                 self.layers[self.layer_index(layer_num, row, col)]
             }
             KeyboardEventSource::RotaryEncoder(encoder_pos) => {
-                if let Some(encoders) = &self.encoders
-                    && encoder_pos.direction != Direction::None
-                {
+                if encoder_pos.direction != Direction::None {
                     let idx = self.encoder_index(layer_num, encoder_pos.id as usize);
-                    if let Some(encoder_action) = encoders.get(idx) {
+                    if let Some(encoder_action) = self.encoders.get(idx) {
                         return match encoder_pos.direction {
                             Direction::Clockwise => encoder_action.clockwise,
                             Direction::CounterClockwise => encoder_action.counter_clockwise,
@@ -272,9 +270,7 @@ impl KeyMapInner<'_> {
             }
             KeyboardEventSource::RotaryEncoder(encoder_pos) => {
                 let idx = self.encoder_index(layer_num, encoder_pos.id as usize);
-                if let Some(encoders) = &mut self.encoders
-                    && let Some(encoder_action) = encoders.get_mut(idx)
-                {
+                if let Some(encoder_action) = self.encoders.get_mut(idx) {
                     match encoder_pos.direction {
                         Direction::Clockwise => encoder_action.clockwise = action,
                         Direction::CounterClockwise => encoder_action.counter_clockwise = action,
@@ -421,11 +417,7 @@ impl<'a> KeyMap<'a> {
         positional_config: &'a PositionalConfig<ROW, COL>,
     ) -> Self {
         let layers = data.keymap.as_mut_slice().as_flattened_mut().as_flattened_mut();
-        let encoders = if NUM_ENCODER > 0 {
-            Some(data.encoder_map.as_mut_slice().as_flattened_mut())
-        } else {
-            None
-        };
+        let encoders = data.encoder_map.as_mut_slice().as_flattened_mut();
         let layer_state = &mut data.layer_state;
         let layer_cache = data.layer_cache.as_mut_slice().as_flattened_mut();
         let encoder_layer_cache = data.encoder_layer_cache.as_mut_slice().as_flattened_mut();
@@ -500,8 +492,11 @@ impl<'a> KeyMap<'a> {
         if let Some(storage) = storage {
             if storage.clear_layout {
                 debug!("`clear_layout` is set, rewriting the items the compiled-in layout owns.");
-                storage.write_layout(data, behavior).await;
-            } else if storage.read_layout(data, behavior).await.is_err() {
+                crate::poll_separately(core::pin::pin!(storage.write_layout(data, behavior))).await;
+            } else if crate::poll_separately(core::pin::pin!(storage.read_layout(data, behavior)))
+                .await
+                .is_err()
+            {
                 error!("Failed to read from storage, clearing...");
                 storage.flash.erase_all().await.ok();
                 reboot_keyboard();
@@ -610,7 +605,7 @@ impl<'a> KeyMap<'a> {
 
     pub(crate) fn auto_mouse_layer_configs(
         &self,
-    ) -> heapless::Vec<crate::config::AutoMouseLayerConfig, { crate::AUTO_MOUSE_LAYER_MAX_NUM }> {
+    ) -> heapless::Vec<crate::config::AutoMouseLayerConfig, { crate::MAX_AUTO_MOUSE_LAYERS }> {
         self.inner.borrow().behavior.auto_mouse_layer.clone()
     }
 
@@ -814,36 +809,25 @@ impl<'a> KeyMap<'a> {
 
     pub(crate) fn get_encoder_action(&self, layer: usize, id: usize) -> Option<EncoderAction> {
         let inner = self.inner.borrow();
-        inner.encoders.as_ref().and_then(|encoders| {
-            let idx = inner.encoder_index(layer, id);
-            encoders.get(idx).copied()
-        })
-    }
-
-    pub(crate) fn set_encoder_clockwise(&self, layer: usize, id: usize, action: KeyAction) -> Option<EncoderAction> {
-        let mut inner = self.inner.borrow_mut();
         let idx = inner.encoder_index(layer, id);
-        if let Some(encoders) = &mut inner.encoders
-            && let Some(encoder_action) = encoders.get_mut(idx)
-        {
-            encoder_action.clockwise = action;
-            return Some(*encoder_action);
-        }
-        None
+        inner.encoders.get(idx).copied()
     }
 
-    pub(crate) fn set_encoder_counter_clockwise(
+    pub(crate) fn set_encoder_direction(
         &self,
         layer: usize,
         id: usize,
+        clockwise: bool,
         action: KeyAction,
     ) -> Option<EncoderAction> {
         let mut inner = self.inner.borrow_mut();
         let idx = inner.encoder_index(layer, id);
-        if let Some(encoders) = &mut inner.encoders
-            && let Some(encoder_action) = encoders.get_mut(idx)
-        {
-            encoder_action.counter_clockwise = action;
+        if let Some(encoder_action) = inner.encoders.get_mut(idx) {
+            if clockwise {
+                encoder_action.clockwise = action;
+            } else {
+                encoder_action.counter_clockwise = action;
+            }
             return Some(*encoder_action);
         }
         None
@@ -854,9 +838,7 @@ impl<'a> KeyMap<'a> {
     pub(crate) fn set_encoder(&self, layer: usize, id: usize, action: EncoderAction) -> bool {
         let mut inner = self.inner.borrow_mut();
         let idx = inner.encoder_index(layer, id);
-        if let Some(encoders) = &mut inner.encoders
-            && let Some(slot) = encoders.get_mut(idx)
-        {
+        if let Some(slot) = inner.encoders.get_mut(idx) {
             *slot = action;
             return true;
         }

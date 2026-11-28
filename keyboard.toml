@@ -148,8 +148,8 @@ HRM = { enable_flow_tap = true, unilateral_tap = true, permissive_hold = false, 
 THUMB = { enable_flow_tap = false, unilateral_tap = false, permissive_hold = true, hold_timeout = "200ms", gap_timeout = "100ms" }
 
 [rmk]
-split_peripherals_num = 1
-ble_profiles_num = 3
+num_split_peripherals = 1
+num_ble_profiles = 3
 debounce_time = 15 # faster per-key forwarding shrinks split round-trip latency, widening the effective tap window (raise back to 30 if you see double-presses)
 
 [host]
