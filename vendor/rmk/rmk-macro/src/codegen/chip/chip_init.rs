@@ -69,9 +69,9 @@ pub(crate) fn chip_init_default(hardware: &Hardware, peripheral_id: Option<usize
         },
         ChipSeries::Nrf52 => {
             let chip_cfg = &hardware.chip_config;
+            let reg1_enabled = chip_cfg.dcdc_reg1;
             let dcdc_config = if chip.chip == "nrf52840" {
-                let reg0_enabled = chip_cfg.dcdc_reg0.unwrap_or(true);
-                let reg1_enabled = chip_cfg.dcdc_reg1.unwrap_or(true);
+                let reg0_enabled = chip_cfg.dcdc_reg0;
                 let (reg0_voltage, reg0_voltage_str) = match chip_cfg.dcdc_reg0_voltage {
                     Some(DcdcReg0Voltage::V1_8) => {
                         (quote! { ::embassy_nrf::config::Reg0Voltage::_1V8 }, "1V8")
@@ -85,7 +85,6 @@ pub(crate) fn chip_init_default(hardware: &Hardware, peripheral_id: Option<usize
                     ::defmt::info!("DCDC config: reg0_voltage={}, reg0={}, reg1={}", #reg0_voltage_str, #reg0_enabled, #reg1_enabled);
                 }
             } else if chip.chip == "nrf52833" {
-                let reg1_enabled = chip_cfg.dcdc_reg1.unwrap_or(true);
                 // No DC/DC switch for REG0 on this part, but its output voltage is the same
                 // UICR.REGOUT0 setting as on the nRF52840. Left untouched unless configured.
                 let reg0_voltage = match chip_cfg.dcdc_reg0_voltage {
@@ -198,7 +197,7 @@ pub(crate) fn chip_init_default(hardware: &Hardware, peripheral_id: Option<usize
                     let state = STATE.init(::cyw43::State::new());
                     let (_net_device, bt_device, mut control, runner) = ::cyw43::new_with_bluetooth(state, pwr, spi, fw, btfw, nvram).await;
                     spawner.spawn(cyw43_task(runner).unwrap());
-                    control.init(clm).await;
+                    control.init(clm, ::cyw43::Config::default()).await;
 
                     let ble_controller: ::bt_hci::controller::ExternalController<_, 10> = ::bt_hci::controller::ExternalController::new(bt_device);
                     let ble_addr = #ble_addr;

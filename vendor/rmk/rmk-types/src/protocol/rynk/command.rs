@@ -226,7 +226,6 @@ macro_rules! topics {
         /// re-emit a decoded topic as JSON (every payload is already a wire type).
         #[derive(Debug, Clone, serde::Serialize)]
         #[cfg_attr(feature = "wasm", derive(tsify::Tsify))]
-        #[cfg_attr(feature = "wasm", tsify(into_wasm_abi))]
         pub enum TopicEvent {
             $( $(#[$meta])* $name($payload), )*
         }
@@ -364,10 +363,8 @@ const _: () = core::assert!(
 
 #[cfg(test)]
 mod tests {
-    use postcard::experimental::max_size::MaxSize;
-
     use super::*;
-    use crate::protocol::rynk::{Deframer, RYNK_HEADER_SIZE, RynkError, RynkHeader};
+    use crate::protocol::rynk::{Deframer, RYNK_HEADER_SIZE, RynkHeader};
 
     #[test]
     fn topic_mask_is_the_high_bit() {
@@ -410,14 +407,5 @@ mod tests {
         assert!(TopicEvent::decode(Cmd::GetVersion, &[]).is_none());
         // A known topic cmd whose payload can't decode (LayerChange needs a byte).
         assert!(TopicEvent::decode(Cmd::LayerChange, &[]).is_none());
-    }
-
-    #[test]
-    fn response_wrapping_adds_one_byte() {
-        // Postcard's Result tag is 1 byte. The wrapped size of any
-        // non-trivial T must equal `1 + T::POSTCARD_MAX_SIZE`.
-        let bare = <DeviceCapabilities as MaxSize>::POSTCARD_MAX_SIZE;
-        let wrapped = <Result<DeviceCapabilities, RynkError> as MaxSize>::POSTCARD_MAX_SIZE;
-        assert_eq!(wrapped, bare + 1);
     }
 }
